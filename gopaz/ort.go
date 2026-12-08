@@ -3,13 +3,10 @@ package main
 import (
 	"fmt"
 	"maps"
-	"os"
-	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"unicode/utf16"
 	"unsafe"
 )
@@ -36,7 +33,7 @@ var (
 	apiPtr        uintptr
 	initErr       error
 	dllPath       string
-	ortDLL        *syscall.LazyDLL
+	ortDLL        libHandle
 	ortAPIVersion uint32
 	cpuMemInfo    uintptr
 )
@@ -47,15 +44,23 @@ func Init(path string, apiVersion uint32) error {
 		dllPath = path
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
-		dll := syscall.NewLazyDLL(path)
-		proc := dll.NewProc("OrtGetApiBase")
-		base, _, _ := proc.Call()
+		dll, err := openLib(path)
+		if err != nil {
+			initErr = fmt.Errorf("cannot load %s: %w", path, err)
+			return
+		}
+		baseFn, err := sym(dll, "OrtGetApiBase")
+		if err != nil {
+			initErr = fmt.Errorf("OrtGetApiBase not found in %s: %w", path, err)
+			return
+		}
+		base := syscallN(baseFn)
 		if base == 0 {
 			initErr = fmt.Errorf("OrtGetApiBase returned nil; cannot load %s", path)
 			return
 		}
 		getAPI := *(*uintptr)(unsafe.Pointer(base))
-		tab, _, _ := syscall.SyscallN(getAPI, uintptr(apiVersion))
+		tab := syscallN(getAPI, uintptr(apiVersion))
 		if tab == 0 {
 			initErr = fmt.Errorf("GetApi(%d) returned nil for %s", apiVersion, path)
 			return
@@ -81,8 +86,7 @@ func apiFn(idx int) uintptr {
 //
 //go:uintptrescapes
 func call(idx int, args ...uintptr) uintptr {
-	r, _, _ := syscall.SyscallN(apiFn(idx), args...)
-	return r
+	return syscallN(apiFn(idx), args...)
 }
 
 func check(st uintptr, what string) error {
@@ -124,10 +128,10 @@ func wstr(s string) *uint16 {
 const cpuFallbackMarker = "Falling back to OV CPU"
 
 var (
-	ortLogOnce   sync.Once
-	ortLogThunk  uintptr
+	ortLogOnce    sync.Once
+	ortLogThunk   uintptr
 	cpuFallbackMu sync.Mutex
-	cpuFallback  string
+	cpuFallback   string
 )
 
 // ortLog receives ORT log records and records silent OpenVINO CPU fallbacks.
@@ -158,7 +162,7 @@ type Env struct{ ptr uintptr }
 // NewEnv creates an environment with a custom logger for fallback detection.
 func NewEnv() (*Env, error) {
 	ortLogOnce.Do(func() {
-		ortLogThunk = syscall.NewCallback(ortLog)
+		ortLogThunk = newCallback(ortLog)
 	})
 	cpuFallbackMu.Lock()
 	cpuFallback = ""
@@ -325,31 +329,6 @@ func appendOpenVINO(so uintptr, opt SessionOptions) error {
 	return check(st, "AppendOpenVINO")
 }
 
-// appendDML appends the DirectML execution provider.
-func appendDML(so uintptr, opt SessionOptions) error {
-	if err := check(call(ortIdxDisableMemPattern, so), "DisableMemPattern"); err != nil {
-		return err
-	}
-	if err := check(call(ortIdxSetSessionExecutionMode, so, 0), "SetSessionExecutionMode"); err != nil {
-		return err
-	}
-	if ortDLL == nil {
-		return fmt.Errorf("onnxruntime library is not initialized")
-	}
-	if dllPath != "" {
-		dmlPath := filepath.Join(filepath.Dir(dllPath), "DirectML.dll")
-		if _, err := os.Stat(dmlPath); err == nil {
-			dmlDLL := syscall.NewLazyDLL(dmlPath)
-			if err := dmlDLL.Load(); err != nil {
-				return fmt.Errorf("load DirectML: %w", err)
-			}
-		}
-	}
-	proc := ortDLL.NewProc("OrtSessionOptionsAppendExecutionProvider_DML")
-	st, _, _ := proc.Call(so, uintptr(opt.DMLDeviceID))
-	return check(st, "AppendDML")
-}
-
 // Session represents a loaded model session.
 type Session struct {
 	ptr uintptr
@@ -457,8 +436,8 @@ func NewSession(env *Env, modelPath string, opt SessionOptions) (*Session, error
 	defer call(ortIdxReleaseSessionOptions, so)
 
 	var p uintptr
-	pathPtr := wstr(modelPath)
-	st := call(ortIdxCreateSession, uintptr(unsafe.Pointer(env.ptr)), uintptr(unsafe.Pointer(pathPtr)), so, uintptr(unsafe.Pointer(&p)))
+	pathPtr := ortPath(modelPath)
+	st := call(ortIdxCreateSession, uintptr(unsafe.Pointer(env.ptr)), uintptr(pathPtr), so, uintptr(unsafe.Pointer(&p)))
 	runtime.KeepAlive(pathPtr)
 	if err := check(st, "CreateSession"); err != nil {
 		return nil, err
