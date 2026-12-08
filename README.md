@@ -182,7 +182,7 @@ GOPAZ_E2E=1 go test . -run E2E -v
 
 ## Limitations
 
-- Windows x64 is the tested platform. A community Linux build with the CPU provider is not tested by this project.
+- Windows x64 is the tested platform. A community Linux build is not tested by this project.
 - The pipeline is RGB24 end to end; 10-bit and YUV output are not implemented.
 - Apollo 10/12/16 subframe reuse and exact Topaz duplicate-frame boundaries are approximations.
 - TensorRT and DirectML use one session and one worker; OpenVINO supports concurrent runs.

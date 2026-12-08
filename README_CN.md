@@ -182,7 +182,7 @@ GOPAZ_E2E=1 go test . -run E2E -v
 
 ## 已知限制
 
-- Windows x64 是已测试的平台。社区贡献的 Linux 构建仅含 CPU 后端，尚未经过本项目测试
+- Windows x64 是已测试的平台。社区贡献的 Linux 构建尚未经过本项目测试
 - 全程 RGB24，尚未实现 10bit 和 YUV 输出
 - Apollo 的 10/12/16 子帧复用和 Topaz 的重复帧边界是近似实现
 - TensorRT 和 DirectML 强制单会话单 worker；OpenVINO 支持并发
