@@ -46,19 +46,19 @@ func ortDllCandidates(provider Provider) []string {
 	}
 	for _, base := range bases {
 		for _, sub := range providerRuntimeDirs(provider) {
-			cands = append(cands, filepath.Join(base, sub, "onnxruntime.dll"))
+			cands = append(cands, filepath.Join(base, sub, ortLibName()))
 		}
 		if provider == ProviderCPU {
 			for _, p := range []Provider{ProviderDML, ProviderOpenVINO} {
 				for _, sub := range providerRuntimeDirs(p) {
-					cands = append(cands, filepath.Join(base, sub, "onnxruntime.dll"))
+					cands = append(cands, filepath.Join(base, sub, ortLibName()))
 				}
 			}
 		}
 		if provider != ProviderCUDA && provider != ProviderCPU {
-			cands = append(cands, filepath.Join(base, "ort-dll", string(provider), "onnxruntime.dll"))
+			cands = append(cands, filepath.Join(base, "ort-dll", string(provider), ortLibName()))
 		}
-		cands = append(cands, filepath.Join(base, "ort-dll", "onnxruntime.dll"), filepath.Join(base, "onnxruntime.dll"))
+		cands = append(cands, filepath.Join(base, "ort-dll", ortLibName()), filepath.Join(base, ortLibName()))
 	}
 	return cands
 }
@@ -102,7 +102,7 @@ func providerORTPresent(provider Provider) bool {
 	}
 	for _, base := range runtimeBases() {
 		for _, sub := range subs {
-			if fileExists(filepath.Join(base, sub, "onnxruntime.dll")) {
+			if fileExists(filepath.Join(base, sub, ortLibName())) {
 				return true
 			}
 		}
@@ -117,16 +117,17 @@ func hasTensorRTRuntime() bool {
 			filepath.Join("runtime", "NVIDIA", "TensorRT", "tensorrt_libs"),
 			filepath.Join("ort-dll", "tensorrt", "tensorrt_libs"),
 		} {
-			if fileExists(filepath.Join(base, sub, "nvinfer_10.dll")) || fileExists(filepath.Join(base, sub, "nvinfer.dll")) {
-				return true
+			for _, name := range tensorRTLibNames() {
+				if fileExists(filepath.Join(base, sub, name)) {
+					return true
+				}
 			}
 		}
 	}
-	if _, err := exec.LookPath("nvinfer_10.dll"); err == nil {
-		return true
-	}
-	if _, err := exec.LookPath("nvinfer.dll"); err == nil {
-		return true
+	for _, name := range tensorRTLibNames() {
+		if _, err := exec.LookPath(name); err == nil {
+			return true
+		}
 	}
 	return false
 }
@@ -139,7 +140,7 @@ func initORT(provider Provider) error {
 	}
 	paths := providerPaths(provider, exeDir)
 	if len(paths) > 0 {
-		os.Setenv("PATH", strings.Join(paths, string(os.PathListSeparator))+string(os.PathListSeparator)+os.Getenv("PATH"))
+		os.Setenv(ortLibEnvVar(), strings.Join(paths, string(os.PathListSeparator))+string(os.PathListSeparator)+os.Getenv(ortLibEnvVar()))
 	}
 	for _, c := range ortDllCandidates(provider) {
 		if st, err := os.Stat(c); err == nil && !st.IsDir() {
@@ -150,7 +151,7 @@ func initORT(provider Provider) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("onnxruntime.dll for %s not found under %s or GOPAZ_ORT_DLL", provider, filepath.Join(exeDir, "runtime"))
+	return fmt.Errorf("%s for %s not found under %s or GOPAZ_ORT_DLL", ortLibName(), provider, filepath.Join(exeDir, "runtime"))
 }
 
 // providerPaths returns the directories that must be searchable for provider DLLs.
