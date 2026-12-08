@@ -326,7 +326,21 @@ func LoadRunner(cfg UpscaleConfig) (*Runner, error) {
 		if aerr != nil {
 			return nil, fmt.Errorf("auto parameters: %w", aerr)
 		}
-		poolAuto, aerr := createSessions(env, rawAuto, DefaultSessionOptions(), 1)
+		// The auto-parameter model must run on the same provider as the main
+		// session; DefaultSessionOptions hardcodes CUDA, which fails on CPU.
+		autoSO := DefaultSessionOptions()
+		autoSO.Provider = provider
+		autoSO.Device = device
+		autoSO.CUDA = providerNeedsCUDA(provider)
+		autoSO.IntraOpThreads = so.IntraOpThreads
+		autoSO.DMLDeviceID = so.DMLDeviceID
+		autoSO.TRTCacheDir = so.TRTCacheDir
+		autoSO.OVCacheDir = so.OVCacheDir
+		if providerNeedsCUDA(provider) {
+			autoSO.ProviderOpts = so.ProviderOpts
+			autoSO.GPUMemLimit = so.GPUMemLimit
+		}
+		poolAuto, aerr := createSessions(env, rawAuto, autoSO, 1)
 		if aerr != nil {
 			return nil, fmt.Errorf("auto parameters: %w", aerr)
 		}
