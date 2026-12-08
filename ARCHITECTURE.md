@@ -19,7 +19,7 @@ Nyx, Iris, Rhea, Theia and Artemis are not implemented. They share the same `.tz
 |---|---|---|
 | Language | Go 1.26, `package main` | Core code lives in the `gopaz/` root |
 | cgo | Disabled | ONNX Runtime is called through `syscall` |
-| Platform | Windows x64 | ORT DLLs, CUDA, NVENC and ffmpeg subprocesses |
+| Platform | Windows x64 (tested); Linux (community, untested, CPU provider only) | ORT DLLs, CUDA, NVENC and ffmpeg subprocesses |
 | Backends | CUDA, TensorRT, DirectML, OpenVINO | CPU fallback is available |
 | Video I/O | ffmpeg and ffprobe subprocesses | RGB24 decode, encode then mux audio |
 | Pixel format | RGB24 end to end | 10-bit and YUV pipelines are not implemented |
