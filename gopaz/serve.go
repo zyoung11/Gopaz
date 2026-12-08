@@ -114,6 +114,7 @@ type outputPreview struct {
 func cmdServe(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	port := fs.Int("port", 0, "listen port, defaults to port from config.json")
+	host := fs.String("host", "127.0.0.1", "listen address (use 0.0.0.0 to allow access from other machines)")
 	noOpen := fs.Bool("no-open", false, "do not open the browser")
 	fs.Parse(args)
 
@@ -124,17 +125,17 @@ func cmdServe(args []string) error {
 	if listenPort <= 0 {
 		listenPort = 8765
 	}
-	ln, err := listenLocal(listenPort)
+	ln, err := listenLocal(*host, listenPort)
 	if err != nil {
 		return err
 	}
 	if err := resetPreviewCache(); err != nil {
 		Warnf("could not reset preview cache: %v", err)
 	}
-	url := fmt.Sprintf("http://127.0.0.1:%d", ln.Addr().(*net.TCPAddr).Port)
+	url := fmt.Sprintf("http://%s:%d", *host, ln.Addr().(*net.TCPAddr).Port)
 	Infof("Web UI: %s", url)
 	if !*noOpen {
-		if err := openBrowser(url); err != nil {
+		if err := openBrowser(fmt.Sprintf("http://127.0.0.1:%d", ln.Addr().(*net.TCPAddr).Port)); err != nil {
 			Warnf("could not open the browser: %v", err)
 		}
 	}
@@ -157,13 +158,16 @@ func cmdServe(args []string) error {
 	return err
 }
 
-func listenLocal(preferred int) (net.Listener, error) {
+func listenLocal(host string, preferred int) (net.Listener, error) {
+	if host == "" {
+		host = "127.0.0.1"
+	}
 	if preferred <= 0 {
-		return net.Listen("tcp", "127.0.0.1:0")
+		return net.Listen("tcp", host+":0")
 	}
 	var lastErr error
 	for i := range 10 {
-		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", preferred+i))
+		ln, err := net.Listen("tcp", fmt.Sprintf("%s:%d", host, preferred+i))
 		if err == nil {
 			return ln, nil
 		}
@@ -269,15 +273,21 @@ func handleConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	out.Providers = nil
 	avail := map[string]Provider{
-		"cuda": ProviderCUDA, "tensorrt": ProviderTensorRT,
+		"cpu": ProviderCPU, "cuda": ProviderCUDA, "tensorrt": ProviderTensorRT,
 		"dml": ProviderDML, "openvino": ProviderOpenVINO,
 	}
 	for _, p := range []providerInfo{
+		{ID: "cpu", Display: "CPU", Devices: nil},
 		{ID: "cuda", Display: "CUDA", Devices: gpus},
 		{ID: "tensorrt", Display: "TensorRT", Devices: gpus},
 		{ID: "dml", Display: "DirectML", Devices: dml},
 		{ID: "openvino", Display: "OpenVINO", Devices: openVINODevices()},
 	} {
+		// Outside Windows, GPU providers are only offered when a device is
+		// actually detected; otherwise picking them can only fail at runtime.
+		if runtime.GOOS != "windows" && (p.ID == "cuda" || p.ID == "tensorrt") && len(gpus) == 0 {
+			continue
+		}
 		if ProviderAvailable(avail[p.ID]) {
 			out.Providers = append(out.Providers, p)
 		}
