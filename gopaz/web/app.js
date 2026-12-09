@@ -295,6 +295,46 @@ function basename(path) {
 
 const FACTORS = [2, 3, 4, 6, 8, 10, 12, 16];
 
+const FRAME_TOLERANCE = 0.04;
+
+const frameInfo = new Map();
+
+// watchFrames records the shown frame time and step of a video.
+function watchFrames(video) {
+  if (typeof video.requestVideoFrameCallback !== "function") return;
+  const step = (now, meta) => {
+    const prev = frameInfo.get(video);
+    let stepLen = prev ? prev.step : 0;
+    if (prev && meta.mediaTime > prev.time) stepLen = meta.mediaTime - prev.time;
+    frameInfo.set(video, { time: meta.mediaTime, step: stepLen });
+    video.requestVideoFrameCallback(step);
+  };
+  video.requestVideoFrameCallback(step);
+}
+
+// frameTime returns the media time of the frame a video shows.
+function frameTime(video) {
+  const info = frameInfo.get(video);
+  return info && info.time ? info.time : video.currentTime || 0;
+}
+
+// frameStep returns the video frame step in seconds.
+function frameStep(video) {
+  const info = frameInfo.get(video);
+  return info && info.step > 0 ? info.step : 1 / 24;
+}
+
+const seekStamps = new Map();
+
+// slaveBaseRate returns the rate that maps output time to source time.
+function slaveBaseRate() {
+  const out = processedDuration();
+  const span = previewSourceSpan();
+  return out > 0 && span > 0 ? span / out : 1;
+}
+
+const player = { clock: 0, playing: false, lastTick: 0, lastUi: 0, lastButton: null };
+
 const state = {
   config: null,
   input: null,
@@ -1399,8 +1439,11 @@ function animateIndeterminate(now) {
   track.style.setProperty("--indet-x", `${(step - winCols) * 5}px`);
 }
 
+let progressTrackEl = null;
+
 function tickProgress() {
-  const track = $("#progressTrack");
+  if (!progressTrackEl) progressTrackEl = $("#progressTrack");
+  const track = progressTrackEl;
   if (track.classList.contains("indeterminate")) {
     animateIndeterminate(performance.now());
     return;
@@ -1777,6 +1820,9 @@ function bindEvents() {
   const seekBar = $("#seekBar");
   seekBar.addEventListener("pointerdown", () => {
     state.seeking = true;
+    masterVideo().pause();
+    const slave = slaveVideo();
+    if (slave) slave.pause();
   });
   seekBar.addEventListener("input", () => {
     state.seeking = true;
@@ -1788,6 +1834,12 @@ function bindEvents() {
   });
   seekBar.addEventListener("pointerup", () => {
     state.seeking = false;
+    seekTo(Number(seekBar.value));
+    if (player.playing) {
+      masterVideo().play().catch(() => {});
+      const slave = slaveVideo();
+      if (slave) slave.play().catch(() => {});
+    }
   });
 
   $$("#modeSwitch button").forEach((button) => {
@@ -1813,31 +1865,13 @@ function bindEvents() {
 
   for (const id of ["#videoOriginal", "#videoProcessed"]) {
     const video = $(id);
-    video.addEventListener("play", updatePlayButton);
-    video.addEventListener("pause", updatePlayButton);
-    video.addEventListener("ended", updatePlayButton);
+    watchFrames(video);
     video.addEventListener("loadedmetadata", () => {
       updatePlayerModeUI();
       updateTimeline();
     });
     video.addEventListener("error", updatePlayerModeUI);
   }
-  $("#videoOriginal").addEventListener("ended", () => {
-    const original = $("#videoOriginal");
-    if (state.playerMode === "original") {
-      original.currentTime = 0;
-      original.play().catch(() => {});
-    }
-    updatePlayButton();
-  });
-  $("#videoProcessed").addEventListener("ended", () => {
-    const original = $("#videoOriginal");
-    const processed = $("#videoProcessed");
-    processed.currentTime = 0;
-    original.currentTime = state.preview ? state.preview.start : 0;
-    Promise.all([processed.play(), original.play()]).catch(() => {});
-    updatePlayButton();
-  });
 
   $("#startButton").addEventListener("click", startJob);
   $("#cancelButton").addEventListener("click", cancelJob);
@@ -1903,14 +1937,28 @@ function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
 }
 
+let videoEls = null;
+
+// videos returns the cached player elements.
+function videos() {
+  if (!videoEls) {
+    videoEls = {
+      original: $("#videoOriginal"),
+      processed: $("#videoProcessed"),
+      seekBar: $("#seekBar"),
+    };
+  }
+  return videoEls;
+}
+
 function inputDuration() {
-  const value = $("#videoOriginal").duration;
+  const value = videos().original.duration;
   if (Number.isFinite(value) && value > 0) return value;
   return state.input && state.input.duration > 0 ? state.input.duration : 0;
 }
 
 function processedDuration() {
-  const value = $("#videoProcessed").duration;
+  const value = videos().processed.duration;
   if (Number.isFinite(value) && value > 0) return value;
   return state.preview ? state.preview.outputDuration : 0;
 }
@@ -1925,25 +1973,25 @@ function formatSeconds(t) {
 }
 
 function playerPlaying() {
-  if (state.playerMode === "original") return !$("#videoOriginal").paused;
-  return !!(state.preview && !$("#videoProcessed").paused);
+  return player.playing;
 }
 
 function updatePlayButton() {
   const playing = playerPlaying();
+  if (playing === player.lastButton) return;
+  player.lastButton = playing;
   $("#playButton").querySelector("use").setAttribute("href", playing ? "#i-pause" : "#i-play");
   $("#playButton").title = playing ? t("player.pause") : t("player.play");
 }
 
 function currentSourceTime() {
-  const original = $("#videoOriginal");
   if (state.playerMode === "original" || !state.preview) {
-    return original.currentTime || 0;
+    return player.clock;
   }
   const out = processedDuration();
-  if (out <= 0) return state.preview.start;
-  const ratio = clamp($("#videoProcessed").currentTime / out, 0, 1);
-  return state.preview.start + ratio * previewSourceSpan();
+  const span = previewSourceSpan();
+  const ratio = out > 0 ? clamp(player.clock / out, 0, 1) : 0;
+  return state.preview.start + ratio * span;
 }
 
 function updateTimeline() {
@@ -1952,8 +2000,7 @@ function updateTimeline() {
   const seek = $("#seekBar");
   seek.max = dur > 0 ? dur : 1;
   if (!state.seeking) {
-    const value = originalMode ? $("#videoOriginal").currentTime || 0 : $("#videoProcessed").currentTime || 0;
-    seek.value = clamp(value, 0, dur || 1);
+    seek.value = clamp(player.clock, 0, dur || 1);
   }
   const range = $("#timelineRange");
   if (state.preview && dur > 0) {
@@ -2027,33 +2074,30 @@ function updatePlayerModeUI() {
 function setPlayerMode(mode) {
   if (mode !== "original" && !state.preview) return;
   const source = currentSourceTime();
+  state.playerMode = mode;
   const original = $("#videoOriginal");
   const processed = $("#videoProcessed");
-  const prevMode = state.playerMode;
-  const keepPlaying = prevMode !== "original" ? !processed.paused : !original.paused;
-  state.playerMode = mode;
-  if (mode === "original") {
+  if (mode === "original" || !state.preview) {
+    player.clock = clamp(source, 0, inputDuration() || 1);
+    original.playbackRate = 1;
+  } else {
+    const out = processedDuration();
+    const span = previewSourceSpan();
+    player.clock = span > 0 ? clamp(((source - state.preview.start) / span) * (out || 1), 0, out || 1) : 0;
+    processed.playbackRate = 1;
+    original.playbackRate = slaveBaseRate();
+  }
+  alignSources();
+  if (player.playing) {
+    if (mode === "original" || !state.preview) {
+      processed.pause();
+      original.play().catch(() => {});
+    } else {
+      Promise.all([processed.play(), original.play()]).catch(() => {});
+    }
+  } else {
     original.pause();
     processed.pause();
-    original.playbackRate = 1;
-    const dur = inputDuration();
-    if (dur > 0) original.currentTime = clamp(source, 0, dur);
-    updatePlayerModeUI();
-    return;
-  }
-  if (prevMode !== "original") {
-    updatePlayerModeUI();
-    return;
-  }
-  const out = processedDuration();
-  const span = previewSourceSpan();
-  processed.playbackRate = 1;
-  original.playbackRate = out > 0 && span > 0 ? span / out : 1;
-  const ratio = span > 0 ? clamp((source - state.preview.start) / span, 0, 1) : 0;
-  if (out > 0) processed.currentTime = ratio * out;
-  original.currentTime = state.preview.start + ratio * span;
-  if (keepPlaying) {
-    Promise.all([processed.play(), original.play()]).catch(() => {});
   }
   updatePlayerModeUI();
 }
@@ -2062,53 +2106,42 @@ async function togglePlay() {
   if (!state.input) return;
   const original = $("#videoOriginal");
   const processed = $("#videoProcessed");
-  if (state.playerMode === "original") {
-    if (original.paused) {
-      if (original.ended) original.currentTime = 0;
-      try {
-        await original.play();
-      } catch {
-        /* ignore autoplay rejection */
-      }
-    } else {
-      original.pause();
-    }
+  player.playing = !player.playing;
+  if (!player.playing) {
+    original.pause();
+    processed.pause();
+    player.clock = masterVideo().currentTime || 0;
+    alignSources();
     return;
   }
-  if (!state.preview) return;
-  if (processed.paused) {
-    const out = processedDuration();
-    if (processed.ended || (out > 0 && processed.currentTime >= out - 0.02)) seekTo(0);
-    const span = previewSourceSpan();
-    original.currentTime = state.preview.start + (out > 0 ? (processed.currentTime / out) * span : 0);
-    original.playbackRate = out > 0 && span > 0 ? span / out : 1;
-    try {
-      await Promise.all([processed.play(), original.play()]);
-    } catch {
-      /* ignore autoplay rejection */
-    }
-  } else {
-    processed.pause();
-    original.pause();
+  player.lastTick = performance.now();
+  const len = playerLength();
+  if (len > 0 && player.clock >= len - 0.02) {
+    player.clock = 0;
+    alignSources();
   }
+  if (state.playerMode === "original" || !state.preview) {
+    original.playbackRate = 1;
+    original.play().catch(() => {});
+    return;
+  }
+  processed.playbackRate = 1;
+  original.playbackRate = slaveBaseRate();
+  Promise.all([processed.play(), original.play()]).catch(() => {});
 }
 
+let seekPending = false;
+
+// seekTo moves the playhead; seek bursts are coalesced to one pair per frame.
 function seekTo(t) {
-  const original = $("#videoOriginal");
-  const processed = $("#videoProcessed");
-  if (state.playerMode === "original") {
-    const dur = inputDuration();
-    if (dur > 0) original.currentTime = clamp(t, 0, dur);
-  } else if (state.preview) {
-    const out = processedDuration();
-    if (out <= 0) return;
-    const ct = clamp(t, 0, out);
-    processed.currentTime = ct;
-    const span = previewSourceSpan();
-    original.currentTime = state.preview.start + (ct / out) * span;
-    original.playbackRate = span > 0 && out > 0 ? span / out : 1;
-  }
-  updateTimeline();
+  const len = playerLength();
+  player.clock = clamp(t, 0, len || 1);
+  if (seekPending) return;
+  seekPending = true;
+  requestAnimationFrame(() => {
+    seekPending = false;
+    alignSources();
+  });
 }
 
 function setDivider(pct) {
@@ -2117,32 +2150,93 @@ function setDivider(pct) {
   $("#playerStage").style.setProperty("--divider", `${value}%`);
 }
 
-function playerTick() {
+// playerLength returns the duration of the active timeline.
+function playerLength() {
+  if (state.playerMode === "original" || !state.preview) return inputDuration();
+  return processedDuration();
+}
+
+// masterVideo returns the video whose frames define the visible time.
+function masterVideo() {
+  return state.playerMode === "original" || !state.preview ? videos().original : videos().processed;
+}
+
+// slaveVideo returns the video that must mirror the playhead, or null.
+function slaveVideo() {
+  return state.playerMode === "original" || !state.preview ? null : videos().original;
+}
+
+// slaveTarget maps a playhead time to the matching slave media time.
+function slaveTarget(t) {
+  if (state.playerMode === "original" || !state.preview) return 0;
+  const out = processedDuration();
+  const span = previewSourceSpan();
+  const ratio = out > 0 ? clamp(t / out, 0, 1) : 0;
+  return state.preview.start + ratio * span;
+}
+
+// alignSources snaps both videos to the playhead immediately.
+function alignSources() {
+  const now = performance.now();
+  const master = masterVideo();
+  master.currentTime = player.clock;
+  seekStamps.set(master, now);
+  const slave = slaveVideo();
+  if (slave) {
+    slave.currentTime = slaveTarget(player.clock);
+    slave.playbackRate = slaveBaseRate();
+    seekStamps.set(slave, now);
+  }
+}
+
+// syncSources keeps both videos near the playhead while playing.
+function syncSources() {
+  if (state.seeking) return;
+  const slave = slaveVideo();
+  if (!slave || slave.seeking) return;
+  const base = slaveBaseRate();
+  if (performance.now() - (seekStamps.get(slave) || 0) <= 150) {
+    if (slave.playbackRate !== base) slave.playbackRate = base;
+    return;
+  }
+  const target = slaveTarget(player.clock);
+  const drift = target - frameTime(slave);
+  const step = frameStep(slave);
+  const abs = Math.abs(drift);
+  if (abs > step * 3) {
+    slave.currentTime = target;
+    slave.playbackRate = base;
+    seekStamps.set(slave, performance.now());
+  } else if (abs > step) {
+    slave.playbackRate = base * clamp(1 + drift * 2, 0.95, 1.05);
+  } else if (slave.playbackRate !== base) {
+    slave.playbackRate = base;
+  }
+}
+
+function playerTick(now) {
   tickProgress();
   if (state.input) {
-    if (state.playerMode === "original") {
-      if (!state.seeking) {
-        const dur = inputDuration() || 1;
-        $("#seekBar").max = dur;
-        $("#seekBar").value = clamp($("#videoOriginal").currentTime || 0, 0, dur);
+    const master = masterVideo();
+    const len = playerLength();
+    if (player.playing) {
+      player.clock = frameTime(master);
+      if (len > 0 && (player.clock >= len || master.ended)) {
+        player.clock = Math.max(0, player.clock - len);
+        alignSources();
+        master.play().catch(() => {});
+        const slave = slaveVideo();
+        if (slave) slave.play().catch(() => {});
       }
-    } else if (state.preview) {
-      const out = processedDuration() || 1;
-      const processed = $("#videoProcessed");
-      const original = $("#videoOriginal");
-      if (!state.seeking) {
-        $("#seekBar").max = out;
-        $("#seekBar").value = clamp(processed.currentTime || 0, 0, out);
-      }
-      const span = previewSourceSpan();
-      const target = state.preview.start + (out > 0 ? clamp(processed.currentTime / out, 0, 1) * span : 0);
-      if (!original.seeking && Math.abs((original.currentTime || 0) - target) > 0.25) {
-        original.currentTime = target;
-      }
-      if (processed.ended) {
-        processed.pause();
-        original.pause();
-      }
+    }
+    player.lastTick = now;
+    syncSources();
+    if (!state.seeking && now - player.lastUi > 50) {
+      player.lastUi = now;
+      const max = len || 1;
+      const bar = videos().seekBar || $("#seekBar");
+      bar.max = max;
+      bar.value = clamp(player.clock, 0, max);
     }
     updatePlayButton();
   }
@@ -2168,11 +2262,12 @@ function loadPreview(job) {
       updatePlayerModeUI();
       updateTimeline();
       if (state.playerMode !== "original") {
-        const out = processedDuration();
-        const span = previewSourceSpan();
+        player.clock = 0;
+        player.playing = true;
+        player.lastTick = performance.now();
         const original = $("#videoOriginal");
         processed.playbackRate = 1;
-        original.playbackRate = out > 0 && span > 0 ? span / out : 1;
+        original.playbackRate = slaveBaseRate();
         original.currentTime = state.preview.start;
         processed.currentTime = 0;
         Promise.all([processed.play(), original.play()]).catch(() => {});
