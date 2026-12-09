@@ -1816,6 +1816,16 @@ function bindEvents() {
 
   $("#previewButton").addEventListener("click", startPreview);
   $("#playButton").addEventListener("click", togglePlay);
+  document.addEventListener("keydown", (e) => {
+    if (e.code !== "Space") return;
+    const target = e.target;
+    const tag = target && target.tagName;
+    if (tag === "TEXTAREA" || tag === "SELECT") return;
+    if (tag === "INPUT" && target.type === "text") return;
+    if (target && target.isContentEditable) return;
+    e.preventDefault();
+    togglePlay();
+  });
 
   const seekBar = $("#seekBar");
   seekBar.addEventListener("pointerdown", () => {
