@@ -182,7 +182,7 @@ func LoadRunner(cfg UpscaleConfig) (*Runner, error) {
 	if overlap <= 0 {
 		overlap = m.BlockOverlapOrDefault()
 	}
-	candidates := m.TileHW
+	candidates := m.Tiles(cfg.Scale)
 	var tw, th int
 	if m.SingleFile != "" {
 		tw, th = chooseAionTile(cfg.FW, cfg.FH, overlap, cfg.DeviceVRAMGB)

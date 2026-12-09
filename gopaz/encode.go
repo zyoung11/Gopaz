@@ -94,12 +94,12 @@ func EncoderRegistry() map[string]*EncoderSpec {
 		},
 		"ffv1-10bit-444": {
 			ID: "ffv1-10bit-444", Desc: "FFV1 lossless, 10bit 4:4:4",
-			Base:       strings.Fields("-level 3 -c:v ffv1 -pix_fmt yuv444p10le -slices 4 -slicecrc 1 -g 1"),
+			Base:       strings.Fields("-level 3 -c:v ffv1 -pix_fmt yuv444p10le -slices 16 -slicecrc 1 -g 1"),
 			Extensions: []string{"mkv", "mov", "avi"},
 		},
 		"ffv1-10bit-420": {
 			ID: "ffv1-10bit-420", Desc: "FFV1 lossless, 10bit 4:2:0",
-			Base:       strings.Fields("-level 3 -c:v ffv1 -pix_fmt yuv420p10le -slices 4 -slicecrc 1 -g 1"),
+			Base:       strings.Fields("-level 3 -c:v ffv1 -pix_fmt yuv420p10le -slices 16 -slicecrc 1 -g 1"),
 			Extensions: []string{"mkv", "mov", "avi"},
 		},
 		"vp9-best": {

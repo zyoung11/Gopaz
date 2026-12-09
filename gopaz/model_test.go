@@ -17,8 +17,8 @@ func hasTile(tiles [][2]int, w, h int) bool {
 
 // TestModelDefaults checks model ranges, tile tables, and default overlap.
 func TestModelDefaults(t *testing.T) {
-	if len(ModelKeys()) != 5 {
-		t.Fatalf("模型数量 = %d, want 5", len(ModelKeys()))
+	if len(ModelKeys()) != 7 {
+		t.Fatalf("模型数量 = %d, want 7", len(ModelKeys()))
 	}
 	if !hasTile(ModelRegistry()["proteus"].TileHW, 672, 576) {
 		t.Fatalf("proteus 缺少 672x576")
@@ -34,12 +34,45 @@ func TestModelDefaults(t *testing.T) {
 	}
 }
 
+// TestModelTilesByScale checks scale-specific tile tables and file names.
+func TestModelTilesByScale(t *testing.T) {
+	nyx := ModelRegistry()["nyx"]
+	if !hasTile(nyx.Tiles(1), 1024, 1088) {
+		t.Fatal("nyx 1x 缺少 1024x1088")
+	}
+	if hasTile(nyx.Tiles(1), 1024, 768) {
+		t.Fatal("nyx 1x 不应包含 1024x768")
+	}
+	if !hasTile(nyx.Tiles(2), 1024, 768) {
+		t.Fatal("nyx 2x 缺少 1024x768")
+	}
+	if hasTile(nyx.Tiles(2), 1024, 1088) {
+		t.Fatal("nyx 2x 不应包含 1024x1088")
+	}
+	nxf := ModelRegistry()["nyx-fast"]
+	if !hasTile(nxf.Tiles(1), 672, 576) {
+		t.Fatal("nyx-fast 缺少 672x576")
+	}
+	dir := t.TempDir()
+	p := filepath.Join(dir, "nyx-v3-fgnet-fp16-768x1024-2x-ox.tz")
+	if err := os.WriteFile(p, []byte("tz"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := nyx.TZPath(dir, 1024, 768, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Base(got) != "nyx-v3-fgnet-fp16-768x1024-2x-ox.tz" {
+		t.Fatalf("nyx 2x path = %s", filepath.Base(got))
+	}
+}
+
 // TestModelNPUFlags checks the OpenVINO NPU capability flags.
 func TestModelNPUFlags(t *testing.T) {
 	if !ModelRegistry()["aion"].NPUUnsupported {
 		t.Fatal("aion should be NPUUnsupported")
 	}
-	for _, key := range []string{"proteus", "gaia", "gaia-cg", "apollo"} {
+	for _, key := range []string{"proteus", "gaia", "gaia-cg", "apollo", "nyx", "nyx-fast"} {
 		if ModelRegistry()[key].NPUUnsupported {
 			t.Fatalf("%s should run on the NPU", key)
 		}
@@ -82,8 +115,10 @@ func TestModelAvailable(t *testing.T) {
 
 // TestModelAutoFile checks the parameter estimation model wiring.
 func TestModelAutoFile(t *testing.T) {
-	if ModelRegistry()["proteus"].AutoFile == "" {
-		t.Fatal("proteus should declare an auto parameter model")
+	for _, key := range []string{"proteus", "nyx", "nyx-fast"} {
+		if ModelRegistry()[key].AutoFile == "" {
+			t.Fatalf("%s should declare an auto parameter model", key)
+		}
 	}
 	for _, key := range []string{"gaia", "gaia-cg", "apollo", "aion"} {
 		if ModelRegistry()[key].AutoFile != "" {
@@ -97,6 +132,17 @@ func TestProteusParamRanges(t *testing.T) {
 	for _, p := range ModelRegistry()["proteus"].Params {
 		if p.Min != -1 || p.Max != 1 {
 			t.Fatalf("%s range = %v..%v, want -1..1", p.Key, p.Min, p.Max)
+		}
+	}
+}
+
+// TestNyxParamRanges checks that every Nyx parameter matches the Topaz filter range.
+func TestNyxParamRanges(t *testing.T) {
+	for _, key := range []string{"nyx", "nyx-fast"} {
+		for _, p := range ModelRegistry()[key].Params {
+			if p.Min != -1 || p.Max != 1 {
+				t.Fatalf("%s %s range = %v..%v, want -1..1", key, p.Key, p.Min, p.Max)
+			}
 		}
 	}
 }

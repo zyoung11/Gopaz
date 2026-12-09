@@ -14,7 +14,7 @@ Gopaz runs Topaz Video AI models locally on Windows. The core is pure Go: no cgo
 ## Features
 
 - **Local web UI** — import a video, preview a short range, compare the original and processed video side by side or with a divider, loop playback, and follow progress, speed, ETA and live logs.
-- **Enhancement** — Proteus with six parameters and automatic per-frame parameter prediction; Gaia and Gaia-CG for live action and computer-generated content. 1x, 2x and 4x.
+- **Enhancement** — Proteus and Nyx with six parameters and automatic per-frame parameter prediction; Gaia and Gaia-CG for live action and computer-generated content; Nyx Fast for quick denoise. 1x, 2x and 4x.
 - **Interpolation** — Apollo and Aion, from 2x to 16x slow motion, with scene-aware windowing and duplicate-frame replacement.
 - **Backends** — CUDA, TensorRT and DirectML on GPU, OpenVINO on GPU or NPU, plus CPU fallback. The inference backend is independent of the video encoder.
 - **Encoding** — NVIDIA NVENC and Intel Quick Sync H.264/H.265, plus software H.264, VP9 and FFV1; audio copy, AAC, AC3, PCM or Vorbis. Slow-motion audio is retimed automatically.
@@ -28,10 +28,12 @@ Gopaz runs Topaz Video AI models locally on Windows. The core is pure Go: no cgo
 | Proteus | Enhance | 1x / 2x / 4x | Six parameters plus Auto parameter estimation |
 | Gaia | Enhance | 1x / 2x / 4x | High quality, live action |
 | Gaia-CG | Enhance | 1x / 2x / 4x | Computer-generated content |
+| Nyx | Enhance | 1x / 2x | Six parameters plus Auto, strong noise and grain removal |
+| Nyx Fast | Enhance | 1x | Faster Nyx variant |
 | Apollo | Interpolate | 2x–16x | Up to 8 subframes per inference |
 | Aion | Interpolate | 2x–16x | 16 subframes, two-stage inference |
 
-Gopaz implements these five models. Other Topaz models such as Nyx, Iris, Rhea, Theia and Artemis are not yet supported. See [ARCHITECTURE.md](ARCHITECTURE.md) for the inference pipeline.
+Gopaz implements these seven models. Other Topaz models such as Iris, Rhea, Theia and Artemis are not yet supported. See [ARCHITECTURE.md](ARCHITECTURE.md) for the inference pipeline.
 
 ## Download
 
@@ -47,6 +49,8 @@ Grab `gopaz.exe` and the packs you need from [Releases](https://github.com/zyoun
 | `DirectML.zip` | `runtime/` | DirectML |
 | `OpenVINO.zip` | `runtime/` | OpenVINO |
 | `proteus.zip` | `models/` | Proteus |
+| `nyx.zip` | `models/` | Nyx |
+| `nyx-fast.zip` | `models/` | Nyx Fast |
 | `gaia-1.zip` | `models/` | Gaia-CG |
 | `gaia-2.zip` | `models/` | Gaia |
 | `apollo-1.zip`, `apollo-2.zip` | `models/` | Apollo; both cover all tile sizes |
@@ -65,6 +69,8 @@ Gopaz/
 │  └─ ffprobe.exe
 ├─ models/
 │  ├─ proteus/
+│  ├─ nyx/
+│  ├─ nyx-fast/
 │  ├─ gaia/
 │  ├─ apollo/
 │  └─ aion/

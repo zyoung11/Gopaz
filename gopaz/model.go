@@ -48,6 +48,8 @@ type Model struct {
 	Scales []int
 	// TileHW lists available tile sizes as (W, H).
 	TileHW [][2]int
+	// TileHWByScale overrides TileHW for specific scales when model files differ by scale.
+	TileHWByScale map[int][][2]int
 	// Params lists tunable parameters in tensor order.
 	Params []Param
 	// KeepColor reports whether the model requires keepColor correction.
@@ -86,6 +88,18 @@ func proteusParams() []Param {
 	}
 }
 
+// nyxParams returns the six Nyx dimensions in tensor order.
+func nyxParams() []Param {
+	return []Param{
+		{Key: "deblur", Tensor: 0, GUIName: "Anti-Alias/Deblur", Min: -1, Max: 1},
+		{Key: "denoise", Tensor: 1, GUIName: "Reduce Noise", Min: -1, Max: 1},
+		{Key: "detail", Tensor: 2, GUIName: "Reduce Large Grain", Min: -1, Max: 1},
+		{Key: "dehalo", Tensor: 3, GUIName: "Dehalo", Min: -1, Max: 1},
+		{Key: "sharpen", Tensor: 4, GUIName: "Sharpen", Min: -1, Max: 1},
+		{Key: "fix-compression", Tensor: 5, GUIName: "Fix Compression", Min: -1, Max: 1},
+	}
+}
+
 // enhanceTiles is the tile table shared by the enhancement models, as {W, H}.
 var enhanceTiles = [][2]int{
 	{288, 288}, {352, 256}, {480, 384}, {384, 480}, {384, 576},
@@ -99,6 +113,21 @@ var apolloTiles = [][2]int{
 	{704, 1152}, {1056, 1088}, {1344, 1152},
 }
 
+// nyxTiles1x is the Nyx v3 1x tile table, as {W, H}.
+var nyxTiles1x = [][2]int{
+	{288, 288}, {480, 384}, {672, 576}, {1024, 1088},
+}
+
+// nyxTiles2x is the Nyx v3 2x tile table, as {W, H}.
+var nyxTiles2x = [][2]int{
+	{288, 288}, {480, 384}, {672, 576}, {1024, 768},
+}
+
+// nxfTiles is the Nyx Fast tile table, as {W, H}.
+var nxfTiles = [][2]int{
+	{288, 288}, {480, 384}, {672, 576},
+}
+
 // ModelRegistry returns every available model family indexed by CLI key.
 func ModelRegistry() map[string]*Model {
 	return map[string]*Model{
@@ -106,7 +135,7 @@ func ModelRegistry() map[string]*Model {
 			Key: "proteus", Dir: "proteus", Short: "prob", Version: "4", Kind: KindEnhance,
 			Display: "Proteus", Scales: []int{1, 2, 4}, TileHW: enhanceTiles,
 			Params: proteusParams(), FilePrefix: "prob-v4-fgnet", FileHasScale: true,
-			AutoFile: "prap-v3-fp32-ox.onnx",
+			AutoFile: "prap-v3-fp32-ox.tz",
 			Temporal: 2, CenterIdx: 1, KeepColor: true,
 		},
 		"gaia": {
@@ -134,6 +163,20 @@ func ModelRegistry() map[string]*Model {
 			OutFrames: 16, BottomFile: "aiob-v1-fp16-ox.tz", BlockOverlap: 32,
 			NPUUnsupported: true,
 		},
+		"nyx": {
+			Key: "nyx", Dir: "nyx", Short: "nyx", Version: "3", Kind: KindEnhance,
+			Display: "Nyx", Scales: []int{1, 2}, TileHWByScale: map[int][][2]int{1: nyxTiles1x, 2: nyxTiles2x},
+			Params: nyxParams(), FilePrefix: "nyx-v3-fgnet", FileHasScale: true,
+			AutoFile: "nap-v3-fp32-ox.tz",
+			Temporal: 2, CenterIdx: 1,
+		},
+		"nyx-fast": {
+			Key: "nyx-fast", Dir: "nyx-fast", Short: "nxf", Version: "1", Kind: KindEnhance,
+			Display: "Nyx Fast", Scales: []int{1}, TileHW: nxfTiles,
+			Params: nyxParams(), FilePrefix: "nxf-v1-fgnet", FileHasScale: true,
+			AutoFile: "nap-v2-fp32-ox.tz",
+			Temporal: 2, CenterIdx: 1,
+		},
 	}
 }
 
@@ -148,7 +191,7 @@ func GetModel(key string) (*Model, error) {
 
 // ModelKeys returns every CLI model name in a stable order.
 func ModelKeys() []string {
-	return []string{"proteus", "gaia", "gaia-cg", "apollo", "aion"}
+	return []string{"proteus", "gaia", "gaia-cg", "apollo", "aion", "nyx", "nyx-fast"}
 }
 
 // TZPath locates the .onnx or .tz file for the given tile size and scale.
@@ -209,6 +252,14 @@ func (m *Model) Available(modelDir string) bool {
 		}
 	}
 	return false
+}
+
+// Tiles returns the tile candidates for the given scale.
+func (m *Model) Tiles(scale int) [][2]int {
+	if byScale := m.TileHWByScale[scale]; byScale != nil {
+		return byScale
+	}
+	return m.TileHW
 }
 
 // HasParam reports whether the model supports the given parameter key.

@@ -6,14 +6,14 @@ Implementation is based on the `.tz` container, ONNX graph structure, Topaz runt
 
 ## 1 Purpose and constraints
 
-Five user-facing models are implemented. Aion also uses the aiob bottom model. Enhancement produces one output frame per input frame; interpolation produces subframes between source frames.
+Seven user-facing models are implemented. Aion also uses the aiob bottom model. Enhancement produces one output frame per input frame; interpolation produces subframes between source frames.
 
 | Category | Models |
 |---|---|
-| Enhancement | Proteus, Gaia, Gaia-CG |
+| Enhancement | Proteus, Gaia, Gaia-CG, Nyx, Nyx Fast |
 | Interpolation | Apollo, Aion |
 
-Nyx, Iris, Rhea, Theia and Artemis are not implemented. They share the same `.tz` container, tiling and parameter mechanisms.
+Iris, Rhea, Theia and Artemis are not implemented. They share the same `.tz` container, tiling and parameter mechanisms.
 
 | Constraint | Value | Consequence |
 |---|---|---|
@@ -83,6 +83,8 @@ A `.tz` file is a single-entry ZIP using deflate and traditional ZipCrypto. It d
 | Proteus | prob-v4 | Enhancement | 2 | 3 | 1 | fp16 | Yes |
 | Gaia | ghq-v5 | Enhancement | 5 | 3 | 1 | fp16 | Yes |
 | Gaia-CG | gcg-v5 | Enhancement | 5 | 3 | 1 | fp16 | Yes |
+| Nyx | nyx-v3 | Enhancement | 2 | 3 | 1 | fp16 | No |
+| Nyx Fast | nxf-v1 | Enhancement | 2 | 3 | 1 | fp16 | No |
 | Apollo | apo-v8 | Interpolation | 4 | 24 | 8 | fp16 | No |
 | Aion | aion-v1 | Interpolation | 4 + in8x | 48 | 16 | fp32 | No |
 | aiob | aiob-v1 | Interpolation bottom | 4 | 24 | 8 | fp32 | No |
@@ -92,6 +94,7 @@ ONNX inputs:
 | Model | Inputs |
 |---|---|
 | Proteus | `lr_prev[1,H,W,3]`, `lr_curr[1,H,W,3]`, `params[1,6,1,1]`, `hr_prev[1,S·H,S·W,3]`, `scene_change_threshold` |
+| Nyx / Nyx Fast | `lr_prev[1,H,W,3]`, `lr_curr[1,H,W,3]`, `params[1,6,1,1]`, `hr_prev[1,S·H,S·W,3]` |
 | Gaia / Gaia-CG | `VideoSR_Unet/inputFrame0..4:0[1,H,W,3]` |
 | Apollo | `in0..in3[1,H,W,3]` |
 | Aion | `in0..in3[1,H,W,3]`, `in8x[1,H/4,W/4,24]` |
@@ -120,7 +123,7 @@ Proteus parameters always use this order:
 | 4 | sharpen | Sharpen | -1..1 |
 | 5 | fix-compression | Fix Compression | -1..1 |
 
-CLI and Topaz sliders use -100..100; values are divided by 100 and clamped to `[-1,1]`. Topaz default is 0. `default: 0.5` in model JSON is metadata, not a runtime default. All six parameters accept negative values.
+CLI and Topaz sliders use -100..100; values are divided by 100 and clamped to `[-1,1]`. Topaz default is 0. `default: 0.5` in model JSON is metadata, not a runtime default. All six parameters accept negative values. Nyx and Nyx Fast use the same six keys and tensor order with Topaz labels Anti-Alias/Deblur, Reduce Noise, Reduce Large Grain, Dehalo, Sharpen and Fix Compression; the Topaz `tvai_up` filter confirms -1..1 for all six.
 
 Parameters with different semantics:
 
@@ -139,7 +142,7 @@ Graph patches are applied to the in-memory ONNX only:
 | `PatchReduceMeanFp32` | fp16 `ReduceMean` overflows to Inf/NaN in Apollo, Aion and aiob | Cast input to fp32, then output back to fp16 |
 | `PatchOutputFp16` | Output bandwidth | Change the final Cast target to fp16 and update the graph output type |
 
-Proteus Auto loads the prap model (`models/proteus/prap-v3-fp32-ox.onnx`). It downscales the previous and current temporal frames to a maximum side of 384, packs them as NHWC `[1,H,W,6]` and gets `[1,6]` model-space parameters. The prap session runs on CPU in the same ORT runtime; injection is inside the serial enhancement loop.
+Proteus Auto loads the prap model (`models/proteus/prap-v3-fp32-ox.tz`). It downscales the previous and current temporal frames to a maximum side of 384, packs them as NHWC `[1,H,W,6]` and gets `[1,6]` model-space parameters. The prap session runs on CPU in the same ORT runtime; injection is inside the serial enhancement loop. Nyx Auto loads `nap-v3-fp32-ox.tz` and Nyx Fast Auto loads `nap-v2-fp32-ox.tz` with the same contract.
 
 ## 4 Inference runtime
 
@@ -223,6 +226,9 @@ Candidates with `Wc <= o` or `Hc <= o` are skipped. The lowest score wins. Candi
 | Model | Candidates |
 |---|---|
 | Enhancement | 288×288, 352×256, 480×384, 384×480, 384×576, 416×576, 576×448, 672×384, 672×576 |
+| Nyx 1x | 288×288, 480×384, 672×576, 1024×1088 |
+| Nyx 2x | 288×288, 480×384, 672×576, 1024×768 |
+| Nyx Fast | 288×288, 480×384, 672×576 |
 | Apollo | The nine above plus 704×1152, 1056×1088, 1344×1152 |
 
 Aion uses a pixel budget instead of a tile table:
@@ -277,9 +283,10 @@ Enhancement uses a ring window of length `Temporal`; `CenterIdx` marks the curre
 | Model | Temporal | CenterIdx | Window |
 |---|---|---|---|
 | Proteus | 2 | 1 | Previous and current |
+| Nyx / Nyx Fast | 2 | 1 | Previous and current |
 | Gaia | 5 | 2 | Two before, previous, current, next, two after |
 
-Reading preloads `lookAhead = Temporal - CenterIdx - 1` frames and clamps at boundaries.
+Reading preloads `lookAhead = Temporal - CenterIdx - 1` frames and clamps at boundaries. Nyx and Nyx Fast declare no `scene_change_threshold` input; the scene threshold is skipped for them.
 
 Proteus temporal feedback:
 
@@ -361,7 +368,7 @@ Frame ranges:
 
 Decode uses ffmpeg `select='between(n,start,end)'` and `-vsync 0`; the mux pass trims audio to the same source interval. Rotation metadata is applied during probe, so tiling and output sizes use display orientation.
 
-Output names are `<input>_<model short><version>`, for example `_prob4`, `_ghq5`, `_gcg5`, `_apo8` or `_aion1`. Sequential processing appends tags carried by the input name; collisions append `(N)` before the tag. Custom names use the same deduplication.
+Output names are `<input>_<model short><version>`, for example `_prob4`, `_nyx3`, `_nxf1`, `_ghq5`, `_gcg5`, `_apo8` or `_aion1`. Sequential processing appends tags carried by the input name; collisions append `(N)` before the tag. Custom names use the same deduplication.
 
 Preview processes a short source range at the current playback position. Duration comes from `previewDuration` (default 2 seconds). Files are written to `cache/preview/`, kept for the session and cleared when the Web UI starts. After preview or a full run, the UI enters compare mode: interpolation uses side-by-side, enhancement uses a divider. Processed video loops and the four modes switch without interrupting playback except when switching to original, which pauses. `--video-device` selects software, NVDEC or Quick Sync decode; hardware decode downloads with `hwdownload`, and zero decoded frames is an error.
 
@@ -391,13 +398,15 @@ Only CUDA probes for NaN with a 128×128 input or one tile. TensorRT warms up wi
 
 ## 9 Validation
 
-PSNR condition: 720p, 2x, 30 frames, default parameters, `kcolor=1`, FFV1 output on both sides, per-frame comparison.
+PSNR condition: 720p, 2x, 30 frames, default parameters, `kcolor=1`, FFV1 output on both sides, per-frame comparison. Nyx Fast has no 2x; its row uses 1x.
 
 | Model | PSNR |
 |---|---|
 | Proteus | 46.9 dB |
 | Gaia | 43.7 dB |
 | Gaia-CG | 45.5 dB |
+| Nyx | 53.3 dB |
+| Nyx Fast | 52.7 dB (1x) |
 
 Apollo 1080p, 2x, 30 frames with duplicate replacement disabled matches Topaz at 59 frames / 30 fps / 1.966 s and average PSNR 42.6 dB. Apollo 16x at 320×240 matches 465 frames / 15.5 s at 38.3 dB.
 

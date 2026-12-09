@@ -14,7 +14,7 @@ Gopaz 在 Windows 本地运行 Topaz Video AI 模型。核心是纯 Go，无 cgo
 ## 功能
 
 - **本地 Web 界面** — 导入视频、预览当前播放位置的一小段、原画与处理后左右或分割线对比、循环播放，并查看速度、剩余时间和实时日志。
-- **增强** — Proteus 提供 6 个参数和逐帧自动参数估计；Gaia 和 Gaia-CG 分别面向实拍和 CG 内容。支持 1x、2x、4x。
+- **增强** — Proteus 和 Nyx 提供 6 个参数和逐帧自动参数估计；Gaia 和 Gaia-CG 分别面向实拍和 CG 内容；Nyx Fast 用于快速去噪。支持 1x、2x、4x。
 - **插帧** — Apollo 和 Aion，支持 2x 到 16x 慢放，包含场景切换感知和重复帧替换。
 - **后端** — CUDA、TensorRT、DirectML 使用 GPU，OpenVINO 支持 GPU/NPU，另有 CPU 回退。推理后端和视频编码器互相独立。
 - **编码** — NVIDIA NVENC 和 Intel Quick Sync 的 H.264/H.265，以及软件 H.264、VP9、FFV1；音频支持 copy、AAC、AC3、PCM、Vorbis，慢放音频自动变速。
@@ -28,10 +28,12 @@ Gopaz 在 Windows 本地运行 Topaz Video AI 模型。核心是纯 Go，无 cgo
 | Proteus | 增强 | 1x / 2x / 4x | 6 个参数，支持 Auto 参数估计 |
 | Gaia | 增强 | 1x / 2x / 4x | 高质量，适合实拍 |
 | Gaia-CG | 增强 | 1x / 2x / 4x | 适合 CG 内容 |
+| Nyx | 增强 | 1x / 2x | 6 个参数，支持 Auto，强噪声和颗粒去除 |
+| Nyx Fast | 增强 | 1x | Nyx 的快速版本 |
 | Apollo | 插帧 | 2x–16x | 每次推理最多 8 个子帧 |
 | Aion | 插帧 | 2x–16x | 16 个子帧，两级推理 |
 
-Gopaz 只实现这 5 个模型，暂不支持 Nyx、Iris、Rhea、Theia、Artemis。推理管线细节见 [ARCHITECTURE.md](ARCHITECTURE.md)。
+Gopaz 只实现这 7 个模型，暂不支持 Iris、Rhea、Theia、Artemis。推理管线细节见 [ARCHITECTURE.md](ARCHITECTURE.md)。
 
 ## 下载
 
@@ -47,6 +49,8 @@ Gopaz 只实现这 5 个模型，暂不支持 Nyx、Iris、Rhea、Theia、Artemi
 | `DirectML.zip` | `runtime/` | DirectML |
 | `OpenVINO.zip` | `runtime/` | OpenVINO |
 | `proteus.zip` | `models/` | Proteus |
+| `nyx.zip` | `models/` | Nyx |
+| `nyx-fast.zip` | `models/` | Nyx Fast |
 | `gaia-1.zip` | `models/` | Gaia-CG |
 | `gaia-2.zip` | `models/` | Gaia |
 | `apollo-1.zip`、`apollo-2.zip` | `models/` | Apollo；两个包合起来覆盖全部块尺寸 |
@@ -65,6 +69,8 @@ Gopaz/
 │  └─ ffprobe.exe
 ├─ models/
 │  ├─ proteus/
+│  ├─ nyx/
+│  ├─ nyx-fast/
 │  ├─ gaia/
 │  ├─ apollo/
 │  └─ aion/
